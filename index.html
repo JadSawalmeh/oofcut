@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob: https://cdn.jsdelivr.net; worker-src blob:; style-src 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' blob: data:; media-src blob: https:; font-src 'self' blob: data: https://fonts.gstatic.com; connect-src 'self' blob: data: https://api.elevenlabs.io https://fonts.googleapis.com https://fonts.gstatic.com https://cdn.jsdelivr.net https://huggingface.co https://*.huggingface.co https://*.hf.co; base-uri 'none'; form-action 'none'">
+<title>Oofcut</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M6 2h12l4 4v12l-4 4H6l-4-4V6z' fill='%23fff'/><path d='M9 7.5l8 4.5-8 4.5z' fill='%23111'/></svg>">
+<script>try { document.documentElement.dataset.theme = localStorage.getItem('theme') || 'dark' } catch {}</script>
+<style>
+.lock { --bg: #0e0e0f; --panel: #19191b; --raise: #232326; --line: #2b2b2f; --ink: #ececee; --soft: #a0a0a8; --blue: #2f9bf4; --bad: #ff7a70; margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 16px; box-sizing: border-box; background: var(--bg); color: var(--ink); font: 14px/1.5 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif }
+[data-theme=light] .lock { --bg: #e9e9ec; --panel: #fff; --raise: #f1f1f4; --line: #dcdce1; --ink: #18181b; --soft: #5b5b64; --blue: #0f77cf; --bad: #bf2d22 }
+.lock main { width: min(360px, 100%); box-sizing: border-box; display: grid; gap: 18px; padding: 28px; background: var(--panel); border: 1px solid var(--line); border-radius: 9px }
+.lock svg { width: 40px; height: 40px } .lock h1 { margin: 0; font-size: 20px; font-weight: 600 } .lock form { display: grid; gap: 12px } .lock p { margin: 0; color: var(--soft) } .lock label { display: grid; gap: 6px; color: var(--soft) }
+.lock input { min-height: 42px; padding: 0 11px; font: inherit; font-size: 16px; color: var(--ink); background: var(--raise); border: 1px solid var(--line); border-radius: 7px } .lock button { min-height: 42px; font: inherit; font-weight: 600; color: #fff; background: var(--blue); border: 0; border-radius: 7px; cursor: pointer } .lock button:disabled { opacity: .5 } .lock :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px } .lock #error { color: var(--bad) } .lock [hidden] { display: none }
+</style>
+</head>
+<body class="lock">
+<main>
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 1h12l5 5v12l-5 5H6l-5-5V6z" fill="var(--ink)"/><path d="M9 7l8.500 5L9 17z" fill="var(--panel)"/></svg>
+  <h1>Oofcut</h1>
+  <form>
+    <label>Password<input type="password" id="password" required autocomplete="current-password" autofocus></label>
+    <p id="error" role="alert" hidden></p>
+    <button>Open</button>
+  </form>
+  <p>Your videos stay on this device.</p>
+</main>
+<script type="module">
+const $ = (s) => document.querySelector(s), bytes = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0)), LOCK = {"rounds":900000,"slots":[{"salt":"5sCteBuYW5OP2c0F+U808A==","iv":"yPnddttihJd5k0pW","box":"KiTSf2yxQM2VfTdWsZyn8aW8pQr3h+Z7a28fSa7UCWa+rBi+yEbanUeTYiRVfAyS90HuKi1q18GL4vbPIhv8kBaSO1+lg2Gkzv+eleulJBeaROBbtQ=="},{"salt":"F9nFTgpZgRWlkXCpEUVLbA==","iv":"c6FajjkGpCiySoM+","box":"urkf+3yfUSYVnzWaZusFU64d990Ycti4UdiZGy8pApOy5vWsT39RPyw9WUSx7yxXxlAXNbemNrYihizA95kX59EZ/94SDcHKZD2MIzFN/X3SKTY8m+8="}],"iv":"fdrURpjTQ/Gw5/eC","build":"84ceff33"}, NAME = { name: 'AES-GCM' };
+const fail = (m) => { const e = $('#error'); if (!e) return; e.textContent = m; e.hidden = false; $('form').hidden = false; $('button').disabled = false; $('button').textContent = 'Open'; };
+// The unlocked key is remembered on this device in a form the page can use but not read out.
+const saved = async (mode, work) => { const db = await new Promise((ok, no) => { const r = indexedDB.open('oofcut-key', 1); r.onupgradeneeded = () => r.result.createObjectStore('k'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }); try { return await new Promise((ok, no) => { const r = work(db.transaction('k', mode).objectStore('k')); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }); } finally { db.close(); } };
+const forget = () => saved('readwrite', (s) => s.delete('key')).catch(() => {});
+async function check(password) {
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(password.normalize('NFKC')), 'PBKDF2', false, ['deriveKey']);
+  const tried = await Promise.all(LOCK.slots.map(async (s) => { try { const k = await crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: bytes(s.salt), iterations: LOCK.rounds }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']); return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ ...NAME, iv: bytes(s.iv) }, k, bytes(s.box)))); } catch { return null; } })), hit = tried.find(Boolean);
+  return hit && { role: hit.role, key: await crypto.subtle.importKey('raw', bytes(hit.key), 'AES-GCM', false, ['decrypt']) };
+}
+async function open({ role, key }) {
+  const r = await fetch('app.bin?' + LOCK.build); if (!r.ok) throw new Error('Oofcut couldn\'t be loaded. Check your connection and try again.');
+  const plain = await crypto.subtle.decrypt({ ...NAME, iv: bytes(LOCK.iv) }, key, await r.arrayBuffer()), js = await new Response(new Blob([plain]).stream().pipeThrough(new DecompressionStream('gzip'))).blob();
+  const { run } = await import(URL.createObjectURL(new Blob([js], { type: 'text/javascript' }))); await run(role, async () => { await forget(); location.reload(); });
+}
+$('form').onsubmit = async (e) => {
+  e.preventDefault(); $('#error').hidden = true; $('button').disabled = true; $('button').textContent = 'Opening';
+  try { const hit = await check($('#password').value); if (!hit) { fail('That password isn\'t right.'); $('#password').select(); return; } await saved('readwrite', (s) => s.put(hit, 'key')).catch(() => {}); await open(hit); } catch (x) { console.error(x); fail(x.message || 'Oofcut couldn\'t open.'); }
+};
+if (!crypto.subtle) fail('Open this page over https.'); else { const hit = await saved('readonly', (s) => s.get('key')).catch(() => null); if (hit) { $('form').hidden = true; try { await open(hit); } catch (x) { console.error(x); if (x.name === 'OperationError') { await forget(); fail('The password has changed. Enter the new one.'); } else fail(x.message); } } }
+</script>
+</body>
+</html>
